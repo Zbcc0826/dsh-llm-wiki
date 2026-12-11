@@ -322,6 +322,74 @@ test('长材料分成多段，共用一份原料和索引头', async () => {
   assert.equal(cappedPages.some((page) => page.body.includes('乙')), false)
 })
 
+test('摄入提示要求同步抽出概念、实体和关系，不能只交来源页', async () => {
+  // 整段系统提示和分段规则都要写明抽取要求，避免模型只交 source。
+  const required = [
+    /不要只返回 source/,
+    /关键概念/,
+    /方法论术语/,
+    /人物、组织或工具/,
+    /必须同步写成 concept、entity 或 event 页/,
+    /复用已有 slug/,
+    /update:\s*true/,
+    /中英文简称/,
+    /原子 claims/,
+    /cites 引用对应 source\/<slug>/,
+    /authored-by entity\//,
+    /mitigates concept\//,
+    /relates-to concept\//,
+    /\[\[kind\/slug\]\]/,
+    /2~6/,
+    /碎片页/,
+    /字段上限/,
+  ]
+  const root = tempWiki()
+  let system = ''
+  const once = await ingest({
+    root,
+    input: { text: 'ReAct 把推理和行动交替进行。', title: 'ReAct' },
+    approve: async () => 'deny',
+    complete: async (messages) => {
+      system = messages[0].content
+      const hash = JSON.parse(messages.at(-1).content).hash
+      return {
+        ok: true,
+        model: 'deepseek-flash',
+        text: JSON.stringify({
+          summary: '只测提示',
+          pages: [{ kind: 'source', slug: 'note', title: '笔记', summary: '笔记', body: '笔记', sources: [hash] }],
+        }),
+      }
+    },
+  })
+  assert.equal(once.code, 'NOT_APPROVED')
+  assert.equal(system.includes('这是同一份材料的第'), false)
+  for (const pattern of required) assert.match(system, pattern)
+  assert.match(system, /aliases ≤ 8/)
+
+  const longRoot = tempWiki()
+  let segmentPrompt = ''
+  const text = `# 方法\n\n${'推理'.repeat(80)}\n\n# 工具\n\n${'行动'.repeat(80)}`
+  const stopped = await ingest({
+    root: longRoot,
+    input: { text, title: 'Agent 方法论' },
+    maxChars: 90,
+    approve: async () => 'deny',
+    complete: async (messages) => {
+      segmentPrompt = messages[0].content
+      return { ok: false, code: 'UPSTREAM', message: '停在第一段' }
+    },
+  })
+  assert.equal(stopped.code, 'UPSTREAM')
+  const marker = '这是同一份材料的第'
+  const at = segmentPrompt.indexOf(marker)
+  assert.equal(at > 0, true)
+  const segmentRule = segmentPrompt.slice(at)
+  for (const pattern of required) assert.match(segmentRule, pattern)
+  rmSync(root, { recursive: true, force: true })
+  rmSync(longRoot, { recursive: true, force: true })
+})
+
 test('页面头可以写回，slug 和路径穿越不能进补丁', () => {
   const page = parsePage(serializePage({
     kind: 'entity',

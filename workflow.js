@@ -473,6 +473,13 @@ function readSchema(root) {
 /** 写进系统提示和修复提示，避免模型不知道条数上限。 */
 const FIELD_LIMITS = '硬限制：kind 必填，只能是 source、entity、event、concept。aliases ≤ 8，每条 ≤ 40 字。claims ≤ 8，每条 ≤ 160 字。summary ≤ 200 字。body ≤ 8000 字。sources 必须包含给出的 hash。多出来的 aliases、claims，以及过长的 summary、body，会截掉末尾，不会因此整份失败。'
 
+/**
+ * 摄入时禁止只交来源页。
+ * 材料里的核心概念、人物、组织或工具要抽成页，并写别名、主张、引用和关系。
+ * 单段只留最核心的少数条目，避免无关碎片页。
+ */
+const EXTRACTION_RULE = '不要只返回 source 来源页。当前材料或这一段里只要出现关键概念、方法论术语、人物、组织或工具，就必须同步写成 concept、entity 或 event 页。目录里已有同义页时，必须复用已有 slug，并写 update: true。每个 concept、entity、event 页都要写具体 aliases（含中英文简称）和可验证的原子 claims，cites 引用对应 source/<slug>，relations 用「谓语 目标页」建立关联，例如 authored-by entity/someone、mitigates concept/risk、relates-to concept/other，正文用 [[kind/slug]] 互链。保持轻量：单段只抽最核心的 2~6 个概念或实体，不要为无关细节制造碎片页。严格遵守字段上限。'
+
 /** 第一次补丁缺字段时，把字段、非法值、规则和上一份原文再交给模型一次。 */
 function repairMessages(messages, reason, hash, previousText = '') {
   const detail = reason && typeof reason === 'object'
@@ -502,10 +509,10 @@ function ingestMessages({ schema, catalog, presented, hash, title, segment }) {
     ...(segment ? { segment } : {}),
   })
   const segmentRule = segment
-    ? `这是同一份材料的第 ${segment.index}/${segment.total} 段。来源页 slug 用 ${segment.slug}。${segment.alias ? `aliases 必须包含「${segment.alias}」。` : ''}只写这一段里有的事实。`
+    ? `这是同一份材料的第 ${segment.index}/${segment.total} 段。来源页 slug 用 ${segment.slug}。${segment.alias ? `aliases 必须包含「${segment.alias}」。` : ''}只写这一段里有的事实。${EXTRACTION_RULE}`
     : ''
   return [
-    { role: 'system', content: `${schema}\n只返回一个 JSON 对象。图像里的数字和文字也要写进页面。${FIELD_LIMITS}每页带 aliases（读者以后会拿来查找的词，包括正文没写但读者会用的常见叫法，没有把握就少写）和 claims（原子主张）。事件写成 event 页。contradicts 每项必须是种类/slug，不能写句子。relations 每条写成「谓语 目标页」，谓语用小写连字符，例如 works-for entity/acme。${pageList(catalog)}更新已有页时写 update:true，原来的 aliases、claims 和 relations 必须保留。${segmentRule}` },
+    { role: 'system', content: `${schema}\n只返回一个 JSON 对象。图像里的数字和文字也要写进页面。${FIELD_LIMITS}每页带 aliases（读者以后会拿来查找的词，包括正文没写但读者会用的常见叫法，没有把握就少写）和 claims（原子主张）。事件写成 event 页。contradicts 每项必须是种类/slug，不能写句子。relations 每条写成「谓语 目标页」，谓语用小写连字符，例如 works-for entity/acme。${EXTRACTION_RULE}${pageList(catalog)}更新已有页时写 update:true，原来的 aliases、claims 和 relations 必须保留。${segmentRule}` },
     { role: 'user', content: withImages(payload, presented.images) },
   ]
 }
