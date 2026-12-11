@@ -17,6 +17,12 @@
   "homepage": "https://github.com/Zbcc0826/dsh-llm-wiki",
   "icon": "./icon.svg",
   "main": "./index.js",
+  "bin": {
+    "llm-wiki": "./cli.js"
+  },
+  "scripts": {
+    "test": "node --test test.js test-cli.js"
+  },
   "exports": {
     ".": "./index.js",
     "./parsers": "./parsers.js",
@@ -29,6 +35,7 @@
     "icon.svg",
     "locale",
     "index.js",
+    "cli.js",
     "parsers.js",
     "present.js",
     "split.js",
